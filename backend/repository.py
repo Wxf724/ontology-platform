@@ -3206,7 +3206,20 @@ def seed_procurement_domain() -> None:
 
     def ensure_action(name,display_name,target,action_type,description,parameters,preconditions=None):
         item=existing("actions",name)
-        return get_action(item["id"]) if item else save_action(oid,ActionBase(name=name,display_name=display_name,target_object_type_id=objects[target]["id"],action_type=action_type,description=description,status="experimental",parameters=parameters,preconditions=preconditions or []))
+        if item: return get_action(item["id"])
+        # save_action allocates the internal API name (action_act_NNN) for any new
+        # action unless an external_id is supplied; the seed keeps its friendly name
+        # because later seeds (scenarios, action-mappings) reference it.
+        conn_seed=get_conn()
+        seed_rows=conn_seed.execute("SELECT name,metadata FROM actions WHERE ontology_id=?",(oid,)).fetchall()
+        conn_seed.close()
+        used_ids={row["name"] for row in seed_rows}
+        for row in seed_rows:
+            try: used_ids.add(json.loads(row["metadata"] or "{}").get("external_id"))
+            except (TypeError,ValueError): pass
+        seed_number=1
+        while f"ACT-{seed_number:03d}" in used_ids: seed_number+=1
+        return save_action(oid,ActionBase(name=name,display_name=display_name,external_id=f"ACT-{seed_number:03d}",target_object_type_id=objects[target]["id"],action_type=action_type,description=description,status="experimental",parameters=parameters,preconditions=preconditions or []))
 
     ensure_action("submit_purchase_request","提交采购申请","PurchaseRequest","modify","将完整的采购需求送入审批",[prop("status","目标状态","enum",required=True,options=["审批中"])],[{"expression":"amount > 0 and project != null","message":"采购金额和归属项目必须完整"}])
     ensure_action("approve_purchase_request","审批采购申请","PurchaseRequest","modify","审批或驳回采购需求",[prop("decision","审批决定","enum",required=True,options=["已批准","已驳回"]),prop("comment","审批意见")])

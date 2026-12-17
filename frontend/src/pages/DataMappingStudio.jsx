@@ -11,6 +11,9 @@ import { MappingSourceFields, MappingTargetFields } from '../components/MappingF
 import { DictionaryField, useModelDictionary } from '../components/DictionaryManager';
 import { mappingKeyLabel, mappingSourceKind, mappingTargetPayload, sourceLocationLabel } from '../mappingForm';
 import { historyReturnUrl } from '../historyNavigation';
+import SourceDirectory, { sourceStatus } from '../components/SourceDirectory';
+import { directorySource } from '../components/knowledgeTables';
+import { KnowledgeDetail, KnowledgePicker, SourceMethod } from '../components/KnowledgeSourcePicker';
 import MappingLineageGraph from './MappingLineageGraph';
 
 const mappingTypes = { property: '属性映射', relation: '关系映射' };
@@ -68,26 +71,6 @@ function parseCsv(text) {
   return { tables: [...tables.values()], origin: 'data-dictionary-csv' };
 }
 
-function SchemaBrowser({ tables, query, onQueryChange, onPick, selectedTable = '', selectedField = '', pickLabel = '映射到对象属性' }) {
-  const needle = query.trim().toLowerCase();
-  const filtered = tables.map((table) => {
-    const tableMatches = `${table.name} ${table.comment || ''}`.toLowerCase().includes(needle);
-    return { ...table, visibleColumns: !needle || tableMatches ? table.columns : table.columns.filter((column) => `${column.name} ${column.comment || ''} ${column.column_type || column.data_type || ''}`.toLowerCase().includes(needle)) };
-  }).filter((table) => !needle || table.visibleColumns.length || `${table.name} ${table.comment || ''}`.toLowerCase().includes(needle));
-  return <div className="mapping-schema-browser">
-    <label className="mapping-schema-search"><Search size={15} /><input value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="搜索表名、字段名或注释" aria-label="搜索表结构" /></label>
-    <div className="mapping-schema-tree">{filtered.map((table, index) => <details key={`${table.name}-${needle}`} defaultOpen={Boolean(needle) || index === 0}>
-      <summary><TableProperties size={15} /><strong>{table.name}</strong><small>{table.visibleColumns.length} 个字段</small></summary>
-      <div className="mapping-schema-fields">{table.visibleColumns.map((column) => <div key={column.name} className={`mapping-schema-field ${selectedTable === table.name && selectedField === column.name ? 'selected' : ''}`}>
-        <div className="mapping-schema-field-name"><code>{column.name}</code>{column.comment && <small title={column.comment}>{column.comment}</small>}</div>
-        <div className="mapping-schema-field-meta"><span title={column.column_type || column.data_type}>{column.column_type || column.data_type}</span>{column.key === 'PRI' && <em className="key">主键</em>}{column.key === 'UNI' && <em className="key">唯一</em>}{column.nullable === false && <em>非空</em>}{column.nullable === true && <em>可空</em>}</div>
-        {onPick && <button type="button" onClick={() => onPick(table, column)}>{pickLabel}</button>}
-      </div>)}</div>
-    </details>)}{!filtered.length && <p>没有匹配的表或字段。</p>}</div>
-  </div>;
-}
-
-
 function SchemaDataPreview({ table, preview, busy, error, onRefresh }) {
   const format = (value) => value === null || value === undefined || value === '' ? '—' : String(value);
   return <div className="schema-data-view">
@@ -102,14 +85,12 @@ function SchemaDataPreview({ table, preview, busy, error, onRefresh }) {
 }
 
 function SourceDetailContent({ source, tables, totalFields, mappedFields, subjectName, capturedAt, busy, remoteTables, selectedTables, setSelectedTables, onTest, onBrowse, onImport, onViewMappings, onOpenSchema, onCaptureSchema, onEdit, onDelete }) {
-  const sourceUri = sourceDbUri(source);
   const coverage = totalFields ? Math.round((mappedFields / totalFields) * 100) : 0;
   const isMysql = source.driver === 'mysql';
   return <div className="source-detail-content">
     <div className="source-detail-summary">
       <div><small>登记状态</small><b className="source-summary-main">{statusLabel(source.status)}</b><span>{source.source_origin === 'built_in_demo' ? '内置演示登记' : '企业来源登记'}</span></div>
       <div><small>系统类型</small><b>{source.system_type || '未填写'}</b><span>{source.interface_type || '接口方式未填写'}</span></div>
-      <div><small>数据库类型</small><b>{driverLabel(source.driver)}</b><span>{isMysql ? '支持直连测试' : '暂不支持直连测试'}</span></div>
       <div><small>关联主题域</small><b>{subjectName || '未关联'}</b><span>{source.data_subject || '数据主题未填写'}</span></div>
       <div><small>结构快照</small><b>{tables.length} 张表</b><span>{capturedAt ? formatTime(capturedAt) : '尚未获取'}</span></div>
     </div>
@@ -130,10 +111,6 @@ function SourceDetailContent({ source, tables, totalFields, mappedFields, subjec
       <section className="source-detail-card">
         <header><h3>连接与结构采集</h3><span>connection & schema</span></header>
         <dl>
-          <div><dt>数据库类型</dt><dd>{driverLabel(source.driver)}</dd></div>
-          <div><dt>连接 URI</dt><dd title={sourceUri}>{sourceUri ? <code>{sourceUri}</code> : '未配置'}</dd></div>
-          <div><dt>账号</dt><dd>{source.username || '未配置'}</dd></div>
-          <div><dt>凭据</dt><dd>{isMysql ? source.credential_configured ? '已安全保存' : '未配置' : '不适用'}</dd></div>
           <div><dt>连接检测</dt><dd>{isMysql ? source.connection_check?.status === 'passed' ? `通过 · ${formatTime(source.connection_check.checked_at)}` : '未检测' : '暂不支持直连'}</dd></div>
           <div><dt>结构快照</dt><dd>{source.schema_snapshot ? `${source.schema_snapshot.table_count} 张表 · ${formatTime(source.schema_snapshot.captured_at)}` : '未获取'}</dd></div>
           <div><dt>同步方式</dt><dd>{source.sync_mode || '手工/扩展配置'}</dd></div>
@@ -223,7 +200,7 @@ function SourceDetailModal({ source, tables, mappings, capturedAt, getOrigin, ta
   const coverage = totalFields ? Math.round((mappedFields / totalFields) * 100) : 0;
   const statusClass = (value) => value === '已确认' ? 'confirmed' : value === '已停用' ? 'disabled' : 'pending';
   const fieldEntries = (table, column) => mappedIndex.get(`${table.name}\u0000${column.name}`) || [];
-  return <Modal wide={tab === 'detail'} extraWide={tab === 'schema'} title={source.name} subtitle={`${source.code} · ${source.system_type || '未分类'} · ${driverLabel(source.driver)}`} onClose={onClose} footer={<><span className="schema-modal-footnote">{tab === 'detail' ? '数据源信息来自登记与结构采集；映射状态来自数据映射页。' : '结构快照只读；映射状态来自数据映射页，字段映射仍在数据映射中维护。'}</span><button type="button" className="btn secondary" onClick={onClose}>关闭</button></>}>
+  return <Modal wide={tab === 'detail'} extraWide={tab === 'schema'} title={source.name} subtitle={`${source.code} · ${source.system_type || '未分类'}`} onClose={onClose} footer={<><span className="schema-modal-footnote">{tab === 'detail' ? '数据源信息来自登记与结构采集；映射状态来自数据映射页。' : '结构快照只读；映射状态来自数据映射页，字段映射仍在数据映射中维护。'}</span><button type="button" className="btn secondary" onClick={onClose}>关闭</button></>}>
     <nav className="source-modal-tabs" aria-label="数据源详情与表结构"><button type="button" className={tab === 'detail' ? 'active' : ''} onClick={() => onTabChange('detail')}>数据源详情</button><button type="button" className={tab === 'schema' ? 'active' : ''} onClick={() => onTabChange('schema')}>表结构 <em>{tables.length}</em></button></nav>
     {tab === 'detail' ? detailContent : <div className="schema-browser-modal">
       <div className="schema-view-tabs"><button type="button" className={schemaView === 'fields' ? 'active' : ''} onClick={() => setSchemaView('fields')}><TableProperties size={14} /> 字段结构</button><button type="button" className={schemaView === 'data' ? 'active' : ''} onClick={() => { setSchemaView('data'); loadPreview(activeTable); }} disabled={!activeTable}><Database size={14} /> 数据预览</button><span>结构用于映射，数据预览用于确认承载方式</span></div>
@@ -288,16 +265,19 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
   const [mappingTab, setMappingTab] = useState('all');
   const [mappingStatusFilter, setMappingStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
-  const [driverFilter, setDriverFilter] = useState('all');
+  const [usageFilter, setUsageFilter] = useState('all');
   const mappingFieldSeed = useRef('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [help, setHelp] = useState(false);
   const [editor, setEditor] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const [pickerError, setPickerError] = useState('');
+  const creatingSource = editor?.kind === 'source' && !editor.item;
+  const knowledge = creatingSource && editor.knowledge;
   const [form, setForm] = useState(emptySource());
   const [detail, setDetail] = useState(null);
-  const [schemaQuery, setSchemaQuery] = useState('');
   const [remoteTables, setRemoteTables] = useState([]);
   const [selectedTables, setSelectedTables] = useState([]);
   const [validation, setValidation] = useState(null);
@@ -326,13 +306,6 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       objects: new Set(mappings.filter((item) => item.mapping_type !== 'relation' && item.target_object_type).map((item) => item.target_object_type)).size,
     };
   }, [mappings]);
-  const sourceStats = useMemo(() => ({
-    total: (sources || []).length,
-    active: (sources || []).filter((item) => item.status === 'active').length,
-    withSchema: (sources || []).filter((item) => item.schema_snapshot).length,
-    connected: (sources || []).filter((item) => item.connection_check?.status === 'passed').length,
-  }), [sources]);
-
   const load = async () => {
     setError('');
     try {
@@ -345,7 +318,9 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
         api(`/api/ontologies/${activeId}/subject-domains`),
         api(`/api/ontologies/${activeId}/releases`),
       ]);
-      setSources(sourceRows); setAssets(assetRows); setMappings(mappingRows); setObjects(objectRows); setLinks(linkRows); setSubjects(subjectRows); setReleases(releaseRows);
+      // 保持外部系统的原排序，新登记的知识库目录排在前面。
+      const folders = sourceRows.filter(s => s.kb_id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+      setSources([...folders, ...sourceRows.filter(s => !s.kb_id)]); setAssets(assetRows); setMappings(mappingRows); setObjects(objectRows); setLinks(linkRows); setSubjects(subjectRows); setReleases(releaseRows);
       setDetail((old) => old && ({ kind: old.kind, item: (old.kind === 'source' ? sourceRows : mappingRows).find((item) => item.id === old.item.id) || old.item }));
     } catch (cause) { setError(cause.message); }
   };
@@ -419,9 +394,10 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       return;
     }
     historyFocusApplied.current = key;
-    setMappingTab('all'); setMappingStatusFilter('all'); setSourceFilter('all'); setDriverFilter('all'); setQuery('');
+    setMappingTab('all'); setMappingStatusFilter('all'); setSourceFilter('all'); setUsageFilter('all'); setQuery('');
     setPage(Math.floor(index / pageSize) + 1);
-    setDetail({ kind: type === 'data_source' ? 'source' : 'mapping', item: pool[index] });
+    if (type === 'data_source') openSourceDetail(pool[index]);
+    else setDetail({ kind: 'mapping', item: pool[index] });
   }, [activeId, location.search, sources, mappings, pageSize, navigate, activeTab]);
   useEffect(() => {
     if (graphRelease === 'working') { setGraphSnapshot(null); return; }
@@ -431,16 +407,15 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       .catch((cause) => { if (!cancelled) notify(cause.message); });
     return () => { cancelled = true; };
   }, [activeId, graphRelease]);
-  useEffect(() => { setPage(1); }, [activeTab, mappingTab, mappingStatusFilter, sourceFilter, driverFilter, query, pageSize]);
+  useEffect(() => { setPage(1); }, [activeTab, mappingTab, mappingStatusFilter, sourceFilter, usageFilter, query, pageSize]);
   useEffect(() => { setRemoteTables([]); setSelectedTables([]); }, [detail?.item?.id]);
   useEffect(() => { if (activeTab !== 'sources') setSchemaModalOpen(false); }, [activeTab]);
-  useEffect(() => { setSchemaQuery(''); }, [detail?.item?.id]);
   useEffect(() => { setValidation(null); }, [detail?.item?.id, activeTab]);
 
   const ensureSchema = async (sourceCode, force = false) => {
     if (!sourceCode || (!force && schemaRequests.current.has(sourceCode))) return;
     const source = sources?.find((item) => item.code === sourceCode);
-    if (!source) return;
+    if (!source || source.kb_id) return;
     schemaRequests.current.add(sourceCode);
     try {
       const value = await api(`/api/ontologies/${activeId}/enterprise/data-sources/${source.id}/schema`);
@@ -451,8 +426,8 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
   };
 
   const visible = useMemo(() => activeTab === 'sources'
-    ? (sources || []).filter((item) => (driverFilter === 'all' || (driverFilter === 'none' ? !item.driver : item.driver === driverFilter))
-      && `${item.name} ${item.code} ${item.physical_object || ''} ${item.db_uri || ''} ${item.system_type || ''} ${item.data_subject || ''} ${driverLabel(item.driver)}`.toLowerCase().includes(query.toLowerCase()))
+    ? (sources || []).filter(item => (usageFilter === 'all' || sourceStatus(item) === usageFilter)
+      && [item.name, item.code, item.kb_path, item.system_type].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
     : mappings.filter((item) => {
       const status = item.design_status || ({ draft: '设计中', experimental: '设计中', active: '已确认', deprecated: '已停用' })[item.status] || '待确认';
       const sourceCode = item.binding_mode === 'governed'
@@ -463,7 +438,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
         && (sourceFilter === 'all' || sourceCode === sourceFilter)
         && `${item.name} ${item.code} ${item.source_code || ''} ${item.source_table || ''} ${item.source_field || ''} ${item.target_object_type || ''} ${item.target_property || ''} ${item.target_relation || ''}`.toLowerCase().includes(query.toLowerCase());
     }),
-  [sources, mappings, assets, activeTab, mappingTab, mappingStatusFilter, sourceFilter, driverFilter, query]);
+  [sources, mappings, assets, activeTab, mappingTab, mappingStatusFilter, sourceFilter, usageFilter, query]);
   const pages = Math.max(1, Math.ceil(visible.length / pageSize));
   const currentPage = Math.min(page, pages);
   const rows = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -521,7 +496,6 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
   })).size;
   const schemaCoverage = schemaFieldCount ? Math.round((schemaMappedFieldCount / schemaFieldCount) * 100) : 0;
   const schemaCapturedAt = schemas[sourceForDetail?.code]?.captured_at || sourceForDetail?.schema_snapshot?.captured_at || '';
-  const openSchema = () => { setSourceModalTab('schema'); setSchemaModalOpen(true); };
   const openSourceDetail = (item) => {
     setDetail({ kind: 'source', item });
     setSourceModalTab('detail');
@@ -531,6 +505,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
   const openSourceSchema = async (item) => {
     setDetail({ kind: 'source', item });
     setSourceModalTab('schema');
+    if (item.kb_id) { setSchemaModalOpen(true); return; }
     let schema = schemas[item.code];
     if (!schema?.schema?.tables?.length) {
       try {
@@ -562,7 +537,8 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
   };
 
   const startSource = (item = null) => {
-    setEditor({ kind: 'source', item });
+    setPicked([]); setPickerError('');
+    setEditor({ kind: 'source', item, knowledge: !item });
     const legacySubjectCode = subjects.find((subject) => subject.code === item?.data_topic)?.code || '';
     setForm(item ? { ...emptySource(), ...item,
       data_subject: item.data_subject || (legacySubjectCode ? '' : item.data_topic) || '',
@@ -583,6 +559,42 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
     if (column?.name) params.set('field', column.name);
     navigate(`/ontology/data/mappings?${params.toString()}`);
     setSchemaModalOpen(false);
+  };
+  const saveDirectories = async () => {
+    if (!picked.length || busy === 'save') return;
+    setBusy('save');
+    const failed = [];
+    try {
+      for (const dir of picked) {
+        try {
+          await api(`/api/ontologies/${activeId}/enterprise/data-sources`, {
+            method: 'POST', body: JSON.stringify(directorySource(dir, sources)),
+          });
+        } catch (err) {
+          failed.push({ dir, message: err.message });
+        }
+      }
+      await load();
+      const count = picked.length - failed.length;
+      if (count) {
+        setUsageFilter('all'); setQuery(''); setPage(1);
+        refreshOntologies?.(activeId);
+      }
+      setPicked(failed.map(f => f.dir));
+      if (failed.length) {
+        setPickerError(`已添加 ${count} 条，${failed.length} 条未添加。${failed[0].dir.name} · ${failed[0].message}`);
+      } else {
+        setEditor(null);
+        notify(`已添加 ${count} 条知识库数据源`);
+      }
+    } finally { setBusy(''); }
+  };
+  const deleteDirectorySource = async () => {
+    await api(`/api/enterprise/data-sources/${sourceForDetail.id}`, { method: 'DELETE' });
+    closeSourceModal();
+    await load();
+    refreshOntologies?.(activeId);
+    notify('已删除数据源登记，知识库目录已保留');
   };
   const save = async (event) => {
     event.preventDefault(); setBusy('save');
@@ -676,7 +688,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
 
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!sources) return <Loading />;
-  return <div className={`mapping-studio mapping-v2 mapping-direct ${activeTab === 'graph' ? '' : 'mapping-with-insights'}`}>
+  return <div className={`mapping-studio mapping-v2 mapping-direct ${activeTab === 'sources' ? 'sd-studio' : activeTab === 'graph' ? '' : 'mapping-with-insights'}`}>
     {activeTab === 'graph' && <div className="mapping-topbar mapping-split-topbar">
       <div className="mapping-page-heading"><div><h1>映射图谱</h1><p>从物理表到对象类型、再到表字段到对象属性的可探索映射网络。</p></div></div>
       <div className="mapping-top-actions">
@@ -702,60 +714,41 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
         objects={graphSnapshot?.object_types || objects}
         links={graphSnapshot?.link_types || links} />}
     </>}
-    {(activeTab === 'sources' || activeTab === 'mappings') && <>
-    <div className={`mapping-insight-strip ${activeTab === 'mappings' ? 'five' : ''}`}>
-      {activeTab === 'sources' ? <>
-        <div><small>数据源</small><b>{sourceStats.total}</b><span>已登记物理来源</span></div>
-        <div><small>已启用</small><b>{sourceStats.active}</b><span>可用于结构采集</span></div>
-        <div><small>已采结构</small><b>{sourceStats.withSchema}</b><span>有表结构快照</span></div>
-        <div><small>连接通过</small><b>{sourceStats.connected}</b><span>最近一次检测通过</span></div>
-      </> : <>
+    {activeTab === 'sources' && <SourceDirectory
+      rows={rows} sources={sources} query={query} setQuery={setQuery} filter={usageFilter} setFilter={setUsageFilter}
+      selectedId={sourceForDetail?.id} busy={busy} onNew={() => startSource()} onDetail={openSourceDetail}
+      onSchema={openSourceSchema} onTest={testSourceConnection} page={currentPage} pageSize={pageSize}
+      total={visible.length} setPage={setPage} setPageSize={setPageSize} />}
+    {activeTab === 'mappings' && <>
+    <div className="mapping-insight-strip five">
         <div><small>字段映射</small><b>{mappingStats.total}</b><span>物理字段 → 对象属性</span></div>
         <div className="good"><small>已确认</small><b>{mappingStats.confirmed}</b><span>可作为可信连接</span></div>
         <div className="warn"><small>待确认</small><b>{mappingStats.pending}</b><span>设计中或待校验</span></div>
         <div><small>关系映射</small><b>{mappingStats.relations}</b><span>对象之间的关系</span></div>
         <div><small>覆盖对象</small><b>{mappingStats.objects}</b><span>已有属性映射</span></div>
-      </>}
     </div>
     <div className="mapping-controls">
-      <label><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={activeTab === 'sources' ? '搜索系统、编码或数据库类型' : '搜索映射、来源表、字段或本体属性'} /></label>
-      {activeTab === 'sources' && <select aria-label="按数据库类型筛选" value={driverFilter} onChange={(event) => setDriverFilter(event.target.value)}><option value="all">全部数据库类型</option>{databaseDrivers.map(([key, name]) => <option value={key} key={key}>{name}</option>)}<option value="none">未指定</option></select>}
-      {activeTab === 'mappings' && <>
+      <label><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索映射、来源表、字段或本体属性" /></label>
         <select aria-label="按映射类型筛选" value={mappingTab} onChange={(event) => setMappingTab(event.target.value)}><option value="all">全部类型</option>{Object.entries(mappingTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
         <select aria-label="按映射状态筛选" value={mappingStatusFilter} onChange={(event) => setMappingStatusFilter(event.target.value)}><option value="all">全部状态</option><option value="已确认">已确认</option><option value="设计中">设计中</option><option value="待确认">待确认</option><option value="已停用">已停用</option></select>
         <select aria-label="按数据源筛选" value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)}><option value="all">全部数据源</option>{(sources || []).map((source) => <option key={source.id} value={source.code}>{source.name}</option>)}</select>
-      </>}
       <button onClick={load}><RefreshCw size={15} /> 刷新</button>
       <div className="mapping-controls-actions">
-        {activeTab === 'sources' && <button className="mapping-primary" onClick={() => startSource()}><Plus size={16} /> 登记数据源</button>}
         {activeTab === 'mappings' && <><button className="mapping-secondary" onClick={() => navigate('/ontology/data/mapping-graph')}><Network size={15} /> 映射图谱</button><button className="mapping-primary" onClick={() => startMapping()}><Plus size={16} /> 新建字段映射</button></>}
       </div>
     </div>
-    <div className={`mapping-v2-layout ${activeTab === 'sources' || !selectedDetail ? 'detail-collapsed' : 'detail-open'}`}>
-      <div className="mapping-v2-list-pane"><div className="mapping-v2-pane-heading"><strong>{activeTab === 'sources' ? '数据源目录' : '数据映射目录'}</strong><span>{activeTab === 'mappings' ? '每条映射直接连接物理字段与本体对象属性' : '登记连接、采集结构，作为字段映射的起点'}</span></div>
-      {activeTab === 'sources' ? <section className="mapping-v2-table source-list"><header><span>系统名称 / 数据源ID</span><span>类型</span><span>数据库类型</span><span>状态</span><span>操作</span></header>
-        {rows.map((item) => <div key={item.id} role="button" tabIndex={0} className={`mapping-source-row ${detail?.item?.id === item.id ? 'selected' : ''}`} onClick={() => openSourceDetail(item)} onKeyDown={(event) => { if (event.key === 'Enter') setDetail({ kind: 'source', item }); }}>
-          <span><strong>{item.name}</strong><small>{item.code}{item.source_origin === 'built_in_demo' && item.connection_check?.status !== 'passed' ? ' · 演示登记' : ''}</small></span>
-          <span title={item.system_type || ''}>{item.system_type || '未填写'}</span>
-          <span title={driverLabel(item.driver)}>{item.driver ? driverLabel(item.driver) : '未指定'}</span>
-          <span><em className={`mapping-status ${item.status || ''}`}>{statusLabel(item.status)}</em></span>
-          <span className="mapping-row-actions"><button type="button" disabled={Boolean(busy)} title={item.driver === 'mysql' ? '测试数据库连接' : '点击查看该类型是否支持直连测试'} onClick={(event) => { event.stopPropagation(); testSourceConnection(item); }}>测试连通</button><button type="button" onClick={(event) => { event.stopPropagation(); openSourceSchema(item); }}>表结构</button></span>
-        </div>)}
-        {!rows.length && <EmptyState title="没有匹配的数据源" description="登记业务系统后，可以配置连接或导入结构字典。" />}</section>
-        : <section className={`mapping-v2-table mapping-list direct-list ${mappingTab === 'relation' ? 'relation-only' : ''}`}><header><span>映射ID</span><span>物理来源</span><span>物理字段</span><span>本体对象／关系</span><span>对象属性</span><span>状态</span></header>
+    <div className={`mapping-v2-layout ${!selectedDetail ? 'detail-collapsed' : 'detail-open'}`}>
+      <div className="mapping-v2-list-pane"><div className="mapping-v2-pane-heading"><strong>数据映射目录</strong><span>每条映射直接连接物理字段与本体对象属性</span></div>
+        <section className={`mapping-v2-table mapping-list direct-list ${mappingTab === 'relation' ? 'relation-only' : ''}`}><header><span>映射ID</span><span>物理来源</span><span>物理字段</span><span>本体对象／关系</span><span>对象属性</span><span>状态</span></header>
           {rows.map((item) => {
             const origin = physicalOrigin(item);
             return <button type="button" key={item.id} className={selectedDetail?.item.id === item.id ? 'selected' : ''} onClick={() => setDetail({ kind: 'mapping', item })}><span title={item.code}><strong>{item.code}</strong><small>{mappingTypeLabel(item)}</small></span><span title={mappingSourceLabel(item)}>{mappingSourceLabel(item)}</span><span title={origin.table ? `${origin.table}.${origin.field}` : origin.field}><code>{origin.table ? `${origin.table}.${origin.field}` : (origin.field || '—')}</code></span><span title={mappingTargetLabel(item)}>{mappingTargetLabel(item)}</span><span title={mappingPropertyLabel(item)}>{mappingPropertyLabel(item)}</span><span className={mappingStatusLabel(item) === '已确认' ? 'mapping-status confirmed' : 'mapping-status'}>{mappingStatusLabel(item)}</span></button>;
           })}
-          {!rows.length && <EmptyState title="没有匹配的字段映射" description="从物理来源字段出发，选择它对应的本体对象属性。" />}</section>}
+          {!rows.length && <EmptyState title="没有匹配的字段映射" description="从物理来源字段出发，选择它对应的本体对象属性。" />}</section>
       <PaginationBar page={currentPage} pageSize={pageSize} total={visible.length} onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} /></div>
 
-      <aside className="mapping-v2-inspector"><header><strong>{activeTab === 'sources' ? '数据源详情' : '映射详情'}</strong>{selectedDetail && <div><ResourceHistoryLink resourceType={selectedDetail.kind === 'source' ? 'data_source' : 'data_mapping'} resourceId={selectedDetail.item.id} /><button onClick={() => selectedDetail.kind === 'source' ? startSource(selectedDetail.item) : startMapping(selectedDetail.item)}><Pencil size={14} /> 编辑</button><button className="danger-link" onClick={() => remove(selectedDetail.kind, selectedDetail.item)}><Trash2 size={14} /> 删除</button><button className="mapping-detail-close" title="收起详情" aria-label="收起详情" onClick={() => setDetail(null)}><X size={14} /></button></div>}</header>
-      <div key={selectedDetail?.item.id || activeTab} className="mapping-drawer-body">{!selectedDetail ? <EmptyState title="请选择记录" description="从左侧目录选择一条记录查看详情。" /> : selectedDetail.kind === 'source' ? <><h3>{sourceForDetail.name}</h3>{sourceForDetail.source_origin === 'built_in_demo' && sourceForDetail.connection_check?.status !== 'passed' && <p>这是内置采购财务演示登记，不代表已接入真实系统。</p>}<h4>来源登记信息</h4><dl><div><dt>数据源ID</dt><dd>{sourceForDetail.code}</dd></div><div><dt>登记状态</dt><dd>{statusLabel(sourceForDetail.status)}</dd></div><div><dt>系统类型</dt><dd>{sourceForDetail.system_type || '—'}</dd></div><div><dt>数据库/接口/文件</dt><dd>{sourceForDetail.physical_object || '—'}</dd></div><div><dt>数据主题</dt><dd>{sourceForDetail.data_subject || '—'}</dd></div><div><dt>更新频率</dt><dd>{sourceForDetail.update_frequency || '—'}</dd></div><div><dt>数据范围</dt><dd>{sourceForDetail.data_scope || '—'}</dd></div><div><dt>数据类别</dt><dd>{sourceForDetail.data_category || '—'}</dd></div><div><dt>接口方式</dt><dd>{sourceForDetail.interface_type || '—'}</dd></div></dl><h4>本体分类关联（扩展配置）</h4><dl><div><dt>关联主题域</dt><dd>{subjects.find((item) => item.code === sourceForDetail.subject_domain_code)?.name || sourceForDetail.subject_domain_code || '未关联'}</dd></div></dl><h4>连接与结构采集（扩展配置）</h4><dl><div><dt>数据库类型</dt><dd>{driverLabel(sourceForDetail.driver)}</dd></div><div><dt>连接 URI</dt><dd>{sourceDbUri(sourceForDetail) || '未配置'}</dd></div><div><dt>账号</dt><dd>{sourceForDetail.username || '未配置'}</dd></div><div><dt>凭据</dt><dd>{sourceForDetail.driver === 'mysql' ? sourceForDetail.credential_configured ? '已安全保存' : '未配置' : '不适用'}</dd></div><div><dt>连接检测</dt><dd>{sourceForDetail.driver === 'mysql' ? sourceForDetail.connection_check?.status === 'passed' ? `通过 · ${formatTime(sourceForDetail.connection_check.checked_at)}` : '未检测' : '暂不支持直连'}</dd></div><div><dt>结构快照</dt><dd>{sourceForDetail.schema_snapshot ? `${sourceForDetail.schema_snapshot.table_count} 张表 · ${formatTime(sourceForDetail.schema_snapshot.captured_at)}` : '未获取'}</dd></div></dl>
-        <div className="mapping-drawer-actions">{sourceForDetail.driver === 'mysql' && <button disabled={Boolean(busy)} onClick={() => sourceAction('test-connection', sourceForDetail)}><CheckCircle2 size={15} /> 测试连接</button>}{sourceForDetail.driver === 'mysql' && <button disabled={Boolean(busy) || sourceForDetail.connection_check?.status !== 'passed'} onClick={() => browseTables(sourceForDetail)}><Database size={15} /> 选择/刷新来源表</button>}<label className="mapping-upload"><FileUp size={15} /> 导入结构文件<input type="file" accept={sourceForDetail.driver && sourceForDetail.driver !== "mysql" ? ".csv,.json" : ".csv,.json,.sql"} hidden onChange={(event) => { importDictionary(event.target.files?.[0], sourceForDetail); event.target.value = ''; }} /></label><button onClick={() => navigate(`/ontology/data/mappings?source=${encodeURIComponent(sourceForDetail.code)}`)}><ArrowRight size={15} /> 查看字段映射</button></div>
-        {remoteTables.length > 0 && <section className="mapping-remote-tables"><h4>选择要采集结构的物理表</h4><p>这里只采集选中表的结构，不读取业务行。</p><div>{remoteTables.map((table) => <label key={table.name}><input type="checkbox" checked={selectedTables.includes(table.name)} onChange={() => setSelectedTables((old) => old.includes(table.name) ? old.filter((name) => name !== table.name) : [...old, table.name])} /><span>{table.name}</span><small>{table.comment}</small></label>)}</div><button disabled={!selectedTables.length || Boolean(busy)} onClick={() => sourceAction('capture-schema', sourceForDetail, { table_names: selectedTables })}>获取所选 {selectedTables.length} 张表的结构</button></section>}
-        <section className="mapping-schema"><div className="mapping-schema-head"><h4>已获取的表结构</h4>{detailTables.length > 0 && <button type="button" className="mapping-schema-expand" onClick={openSchema}>展开完整结构 <ChevronRight size={14} /></button>}</div>{schemaCapturedAt && <p>结构快照：{formatTime(schemaCapturedAt)}。这里只展示字段元数据，不读取业务记录。</p>}{detailTables.length ? <button type="button" className="mapping-schema-summary" onClick={openSchema}><span className="mapping-schema-summary-icon"><TableProperties size={18} /></span><span><strong>{detailTables.length} 张表 · {schemaFieldCount} 个字段</strong><small>{schemaMappedFieldCount} 个字段已映射 · 覆盖率 {schemaCoverage}%</small></span><span className="mapping-schema-coverage"><i><b style={{ width: `${schemaCoverage}%` }} /></i><em>{schemaCoverage}%</em></span><ChevronRight size={15} /></button> : <p>尚无结构快照。MySQL 可直连采集；其他类型请导入含表名、字段名、数据类型的 CSV、JSON 或 SQL 数据字典。</p>}</section></>
-        : <><h3>{selectedDetail.item.name}</h3><p>{selectedDetail.item.description || '物理字段到本体对象属性的映射记录'}</p>
+      <aside className="mapping-v2-inspector"><header><strong>映射详情</strong>{selectedDetail && <div><ResourceHistoryLink resourceType={selectedDetail.kind === 'source' ? 'data_source' : 'data_mapping'} resourceId={selectedDetail.item.id} /><button onClick={() => selectedDetail.kind === 'source' ? startSource(selectedDetail.item) : startMapping(selectedDetail.item)}><Pencil size={14} /> 编辑</button><button className="danger-link" onClick={() => remove(selectedDetail.kind, selectedDetail.item)}><Trash2 size={14} /> 删除</button><button className="mapping-detail-close" title="收起详情" aria-label="收起详情" onClick={() => setDetail(null)}><X size={14} /></button></div>}</header>
+      <div key={selectedDetail?.item.id || activeTab} className="mapping-drawer-body">{!selectedDetail ? <EmptyState title="请选择记录" description="从左侧目录选择一条记录查看详情。" /> : <><h3>{selectedDetail.item.name}</h3><p>{selectedDetail.item.description || '物理字段到本体对象属性的映射记录'}</p>
           {selectedDetail.item.binding_mode === 'governed' && <p className="mapping-layer-warning">这是历史治理层映射。图谱会展开它的上游物理字段；保存后本记录将改为物理字段直连。</p>}
           <h4>物理来源</h4><dl>
             <div><dt>映射ID</dt><dd>{selectedDetail.item.code}</dd></div>
@@ -775,7 +768,11 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
           <div className="mapping-drawer-actions"><button disabled={Boolean(busy)} onClick={() => validate(selectedDetail.item)}><CheckCircle2 size={15} /> 校验映射配置</button></div>{validation && <section className="mapping-validation"><h4>{validation.status === 'valid' ? '静态校验通过' : validation.status === 'error' ? '发现阻断问题' : '存在待确认项'}</h4><p>仅核对模型与已有元数据，不读取业务数据；校验于 {formatTime(validation.checked_at)}。</p>{validation.checks.map((item, index) => <div key={`${item.name}-${index}`} className={item.level}><strong>{item.name}</strong><span>{item.detail}</span><em>{({ ok: '通过', error: '错误', warning: '警告', pending: '待验证' })[item.level]}</em></div>)}</section>}</>}
       </div></aside></div></>}
 
-    {schemaModalOpen && sourceForDetail && <SourceDetailModal
+    {schemaModalOpen && sourceForDetail?.kb_id && <KnowledgeDetail key={sourceForDetail.id + ':' + sourceForDetail.kb_id} source={sourceForDetail}
+      status={sourceStatus(sourceForDetail)}
+      activeId={activeId} tab={sourceModalTab} onClose={closeSourceModal}
+      onDelete={deleteDirectorySource} />}
+    {schemaModalOpen && sourceForDetail && !sourceForDetail.kb_id && <SourceDetailModal
       source={sourceForDetail}
       tables={detailTables}
       mappings={sourceSchemaMappings}
@@ -811,11 +808,23 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       onViewMapping={viewMappingFromSchema}
       onCreateMapping={(table, column) => startMappingFromField(sourceForDetail, table, column)}
     />}
-    {editor && <Modal wide title={editor.kind === 'source' ? `${editor.item ? '编辑' : '登记'}数据源` : `${editor.item ? '编辑' : '新建'}字段映射`} onClose={() => setEditor(null)} footer={<><button className="btn secondary" onClick={() => setEditor(null)}>取消</button><button className="btn primary" form="mapping-v2-form" disabled={busy === 'save'}>{busy === 'save' ? '保存中…' : '保存到工作状态'}</button></>}>
-      <form id="mapping-v2-form" className="form-sections" onSubmit={save}><div className="form-section"><h3>基本信息</h3><div className="form-grid two"><label><span>{editor.kind === 'source' ? '数据源ID' : '映射ID'}</span><input required disabled={Boolean(editor.item)} value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} /></label>{editor.kind === 'source' && <><label><span>系统名称</span><input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label><label><span>登记状态（平台）</span><select value={form.status || 'draft'} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="draft">草稿</option><option value="active">已启用</option><option value="deprecated">已停用</option>{form.status && !['draft', 'active', 'deprecated'].includes(form.status) && <option value={form.status}>{statusLabel(form.status)}（已有值）</option>}</select><small>仅表示数据源登记的使用状态，不是连接测试结果。</small></label></>}</div></div>
+    {editor && <Modal wide={!creatingSource}
+      title={editor.kind === 'source' ? (editor.item ? '编辑数据源' : '新建数据源') : `${editor.item ? '编辑' : '新建'}字段映射`}
+      onClose={() => { if (busy !== 'save') setEditor(null); }} footer={<>
+        <button className="btn secondary" disabled={busy === 'save'} onClick={() => setEditor(null)}>取消</button>
+        {knowledge
+          ? <button type="button" className="btn primary" disabled={!picked.length || busy === 'save'} onClick={saveDirectories}>
+              {busy === 'save' ? '添加中…' : '确认添加'}</button>
+          : <button className="btn primary" form="mapping-v2-form" disabled={busy === 'save'}>{busy === 'save' ? '保存中…' : creatingSource ? '确认添加' : '保存到工作状态'}</button>}
+      </>}>
+      {creatingSource && <SourceMethod knowledge={knowledge} disabled={busy === 'save'}
+        onChange={value => setEditor({ ...editor, knowledge: value })} />}
+      {creatingSource && <KnowledgePicker hidden={!knowledge} selected={picked} error={pickerError} disabled={busy === 'save'}
+        onChange={value => { setPicked(value); setPickerError(''); }} />}
+      {!knowledge && <form id="mapping-v2-form" className={creatingSource ? 'form-sections kb-external' : 'form-sections'} onSubmit={save}><div className="form-section"><h3>基本信息</h3><div className="form-grid two"><label><span>{creatingSource ? '数据源编码' : editor.kind === 'source' ? '数据源ID' : '映射ID'}</span><input required disabled={Boolean(editor.item)} value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} /></label>{editor.kind === 'source' && <><label><span>系统名称</span><input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label><label><span>{creatingSource ? '使用状态' : '登记状态（平台）'}</span><select value={form.status || 'draft'} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="draft">草稿</option><option value="active">已启用</option><option value="deprecated">已停用</option>{form.status && !['draft', 'active', 'deprecated'].includes(form.status) && <option value={form.status}>{statusLabel(form.status)}（已有值）</option>}</select><small>仅表示数据源登记的使用状态，不是连接测试结果。</small></label></>}</div></div>
       {editor.kind === 'source' ? <><div className="form-section"><h3>来源登记</h3><p className="form-hint">按业务系统原始口径填写；“数据主题”不等于本体的“主题域”，连接参数也不是模板事实。</p><div className="form-grid two">
         <DictionaryField kind="system_type" label="系统类型" required={!editor.item} value={form.system_type || ''} valueMode="name" onChange={(value) => setForm({ ...form, system_type: value })} />
-        <label><span>数据库/接口/文件</span><input required={!editor.item} value={form.physical_object || ''} onChange={(event) => setForm({ ...form, physical_object: event.target.value })} placeholder="如：finance.payment_request；不是连接地址" /></label>
+        <label><span>{creatingSource ? '数据对象' : '数据库/接口/文件'}</span><input required={!editor.item} value={form.physical_object || ''} onChange={(event) => setForm({ ...form, physical_object: event.target.value })} placeholder={creatingSource ? '表名、接口名或文件名' : '如：finance.payment_request；不是连接地址'} /></label>
         <label><span>数据主题</span><input required={!editor.item} value={form.data_subject || ''} onChange={(event) => setForm({ ...form, data_subject: event.target.value })} placeholder="如：付款、合同、预算" /></label>
         <label><span>更新频率</span><input required={!editor.item} list="source-update-frequencies" value={form.update_frequency || ''} onChange={(event) => setForm({ ...form, update_frequency: event.target.value })} /><datalist id="source-update-frequencies">{sourceOptions.update_frequency.map((value) => <option value={value} key={value} />)}</datalist></label>
         <label><span>数据范围</span><input required={!editor.item} value={form.data_scope || ''} onChange={(event) => setForm({ ...form, data_scope: event.target.value })} /></label>
@@ -824,7 +833,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       </div></div>
         <div className="form-section"><h3>连接配置</h3><p className="form-hint">只保留驱动类型、连接 URI、账号、密码四项。端口和数据库名写在 URI 中；目前仅 MySQL 支持直连测试与结构采集，其余驱动可登记后导入结构字典。</p><div className="form-grid two">
           <label><span>驱动类型</span><select value={form.driver || ''} onChange={(event) => setForm({ ...form, driver: event.target.value })}><option value="">暂不指定</option>{databaseDrivers.map(([key, label]) => <option key={key} value={key}>{label}</option>)}{form.driver && !databaseDrivers.some(([key]) => key === form.driver) && <option value={form.driver}>{form.driver}（已有值）</option>}</select></label>
-          <label><span>连接 URI</span><input className="mono" required={form.driver === 'mysql'} value={form.db_uri || ''} onChange={(event) => setForm({ ...form, db_uri: event.target.value })} placeholder="mysql://db.example.com:3306/procurement" spellCheck="false" /><small>格式 mysql://host:port/database；账号密码使用下方独立字段。</small></label>
+          <label><span>连接 URI</span><input className="mono" required={form.driver === 'mysql'} value={form.db_uri || ''} onChange={(event) => setForm({ ...form, db_uri: event.target.value })} placeholder={creatingSource ? 'mysql://主机:端口/库名' : 'mysql://db.example.com:3306/procurement'} spellCheck="false" /><small>格式 mysql://host:port/database；账号密码使用下方独立字段。</small></label>
           <label><span>账号</span><input required={form.driver === 'mysql'} value={form.username || ''} onChange={(event) => setForm({ ...form, username: event.target.value })} placeholder="数据库账号" autoComplete="username" /></label>
           <label><span>密码</span><input type="password" autoComplete="new-password" required={!editor.item || !form.credential_configured} value={form.password || ''} placeholder={form.credential_configured ? '已配置；留空表示不修改' : '输入连接密码'} onChange={(event) => setForm({ ...form, password: event.target.value })} /><small>密码加密保存，不进入本体元数据或导出文件。</small></label>
           {form.driver && form.driver !== 'mysql' && <p className="mapping-driver-note">{driverLabel(form.driver)} 暂不支持直连测试与采集。保存登记信息后，请在详情中导入 CSV 或 JSON 结构文件。</p>}
@@ -841,6 +850,6 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
         </div></section><section className="form-section"><h3>维护责任与状态</h3><p className="form-hint">保存后进入当前工作状态；不会自动发布版本或生成实例。</p><div className="form-grid two"><label><span>负责人</span><input required value={form.owner || ''} onChange={(event) => setForm({ ...form, owner: event.target.value })} placeholder="填写负责岗位或人员" /></label>
           <label><span>状态</span><select value={form.design_status || '设计中'} onChange={(event) => setForm({ ...form, design_status: event.target.value })}><option value="设计中">设计中</option><option value="已确认">已确认</option></select></label>
         </div></section></>}
-      </form></Modal>}
+      </form>}</Modal>}
   </div>;
 }

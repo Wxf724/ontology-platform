@@ -10,7 +10,7 @@ const MIN_OPEN_MS_BEFORE_BACKDROP_CLOSE = 300;
 let openModalCount = 0;
 let bodyOverflowBeforeModal = '';
 
-export default function Modal({ title, subtitle, children, onClose, footer, wide = false, extraWide = false, closeOnBackdrop = true }) {
+export default function Modal({ title, subtitle, children, onClose, headerActions, footer, wide = false, extraWide = false, closeOnBackdrop = true }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(onClose);
   const backdropPressed = useRef(false);
@@ -62,6 +62,7 @@ export default function Modal({ title, subtitle, children, onClose, footer, wide
             <h2 id={titleId}>{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
+          {headerActions}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><X size={19} /></button>
         </header>
         <div className="modal-body">{children}</div>

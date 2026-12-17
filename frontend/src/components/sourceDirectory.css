@@ -1,0 +1,87 @@
+.sd-directory {
+  --sd-blue:#1677ff; --sd-line:#dce6f4;
+  display:flex; flex-direction:column; gap:12px; min-width:0;
+  height:calc(100dvh - var(--workspace-tabs-height,44px) - 22px);
+  min-height:338px; color:#193354; font-size:14px;
+}
+.sd-toolbar, .sd-panel { border:1px solid var(--sd-line); border-radius:5px; background:#fff; }
+.sd-toolbar { display:flex; align-items:stretch; gap:12px; padding:12px; }
+.sd-search { flex:1; display:flex; border:1px solid #d8dde6; border-radius:6px; min-width:0; }
+.sd-search:focus-within { border-color:var(--sd-blue); box-shadow:0 0 0 2px #1677ff16; }
+.sd-directory .sd-search input { flex:1; padding:0 12px; font-size:14px; line-height:36px; background:none; border:0; min-width:0; outline:none; box-shadow:none; }
+.sd-search input::placeholder { color:#9ba9bc; }
+.sd-search button { width:38px; padding:0; display:grid; place-items:center; border:0; border-left:1px solid #d8dde6; background:transparent; color:#7d8ba1; }
+.sd-search button:hover { color:var(--sd-blue); }
+.sd-directory .sd-toolbar select { width:clamp(166px,15vw,198px); height:38px; border:1px solid #cdd7e4; border-radius:6px; padding:0 11px; color:#1d2b3a; font-size:14px; background:#fff; }
+.sd-directory .sd-toolbar select:hover,.sd-directory .sd-toolbar select:focus { border-color:var(--sd-blue); }
+.sd-toolbar .sd-new { display:inline-flex; flex:none; justify-content:center; align-items:center; height:38px; gap:7px; padding:0 17px; font-size:14px; font-weight:600; border:0; border-radius:6px; background:var(--sd-blue); color:white; }
+.sd-toolbar .sd-new:hover { background:#0966e8; }
+.sd-panel { flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+.sd-panel>header { display:flex; align-items:center; gap:14px; padding:16px 17px; border-bottom:1px solid #e4ebf4; }
+.sd-panel>header h2 { font-size:16px; color:#122740; line-height:24px; margin:0; }
+.sd-panel>header span { font-size:13px; color:#7085a4; }
+.sd-scroll { flex:1; min-height:0; overflow:auto; }
+.sd-scroll table { width:100%; min-width:620px; border-spacing:0; border-collapse:separate; table-layout:fixed; text-align:left; color:#253f62; font-size:14px; }
+.sd-type { width:21%; } .sd-status { width:124px; } .sd-actions { width:172px; }
+.sd-scroll th { position:sticky; top:0; z-index:1; height:48px; font-size:13px; font-weight:600; color:#667d9f; background:#f4f7fa; }
+.sd-scroll th, .sd-scroll td { text-align:left; padding:0 14px; border-bottom:1px solid #edf0f5; }
+.sd-scroll th + th::before { content:''; position:absolute; width:1px; left:0; top:30%; bottom:30%; background:#e7edf4; }
+.sd-scroll tbody tr { cursor:pointer; }
+.sd-scroll tbody tr:hover { background:#f6faff; }
+.sd-scroll tbody tr.sd-selected { background:#edf5ff; }
+.sd-scroll td { height:clamp(67px,7.9vh,84px); line-height:1.5; }
+.sd-scroll th:nth-child(3),.sd-scroll td:nth-child(3) { text-align:center; }
+.sd-scroll th:last-child { padding-left:22px; }
+.sd-scroll button { background:transparent; border:0; padding:0; color:#116ae9; font-size:14px; }
+.sd-scroll .sd-name { text-align:left; font-size:15px; color:#163863; font-weight:500; }
+.sd-scroll .sd-name,.sd-scroll td small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+.sd-scroll td small,.sd-scroll td code { color:#7285a1; font-size:12px; }
+.sd-scroll td small { margin-top:5px; }
+.sd-scroll td code { background:transparent; padding:0; font-family:Consolas,monospace; }
+.sd-links { display:flex; align-items:center; justify-content:flex-end; gap:4px; padding-right:5px; }
+.sd-links button { padding:7px 8px; border-radius:4px; }
+.sd-links button:hover { background:#e6f1ff; }
+.sd-scroll button:hover { color:#0351c1; }
+.sd-indicator { display:inline-flex; align-items:center; font-size:13px; gap:8px; }
+.sd-indicator i { width:9px; height:9px; border-radius:50%; background:#b7bfcb; }
+.sd-indicator.ok i { background:#52bf28; box-shadow:0 0 0 3px #52bf2815; }
+.sd-indicator.error i { background:#fa4e43; box-shadow:0 0 0 3px #fa4e4315; }
+.sd-empty { display:flex; align-items:center; justify-content:center; color:#7b8ea5; padding:56px 0; gap:16px; }
+.sd-studio>.modal-backdrop:has(.source-detail-content,.kb-details) { justify-items:end; padding:0; background:#0d254231; backdrop-filter:none; }
+.sd-studio>.modal-backdrop:has(.source-detail-content,.kb-details)>.modal { height:100dvh; max-height:100dvh; border-radius:0; }
+.sd-studio .modal:has(.kb-details) { width:min(445px,96vw); }
+.sd-studio .modal:has(.kb-details) .modal-body { flex:1; }
+.sd-studio .modal:has(.source-detail-content) { width:min(810px,96vw); }
+.sd-studio .source-detail-summary { grid-template-columns:repeat(4,minmax(0,1fr)); }
+@container (max-width:740px) {
+  .sd-toolbar { flex-wrap:wrap; padding:9px; gap:8px; }
+  .sd-search { flex:1 0 100%; }
+  .sd-directory .sd-toolbar select { flex:1; }
+  .sd-toolbar .sd-new { padding:0 12px; }
+  .sd-panel>header { padding:12px; }
+}
+
+/* 只在数据源页调整内置悬浮入口与全局紧凑字号。 */
+.sd-panel .list-pagination { padding-right:76px; min-height:56px; flex-wrap:wrap; }
+.platform-shell:has(.sd-studio) > .assistant-fab { bottom:19px; right:24px; width:40px; height:40px; box-shadow:0 3px 9px #1255ad3d; }
+.platform-shell:has(.sd-studio) > .assistant-fab svg { width:20px; height:20px; }
+.platform-shell:has(.sd-studio > .modal-backdrop) > .assistant-fab { display:none; }
+.sd-studio > .modal-backdrop { z-index:145; }
+.sd-studio .sd-toolbar :is(button,select,input), .sd-studio .sd-scroll button { font-size:14px !important; }
+.sd-studio .sd-scroll .sd-name { font-size:15px !important; }
+.sd-studio .sd-scroll :is(code,small), .sd-studio .kb-table-nav small { font-size:12px !important; }
+.sd-studio .kb-schema :is(button,input,code), .sd-studio .kb-picker :is(input,li),
+.sd-studio .kb-details :is(dt,dd), .sd-studio .modal-footer .btn { font-size:13px !important; }
+.sd-studio .kb-picker .kb-row span { font-size:13px; }
+.sd-studio .sd-search input::placeholder { color:#91a1b8; }
+@container (max-width: 620px) {
+  .sd-directory .sd-scroll table { min-width:430px; }
+  .sd-scroll .sd-type { width:20%; }
+  .sd-scroll .sd-actions { width:88px; }
+  .sd-scroll .sd-status { width:80px; }
+  .sd-scroll th,.sd-scroll td { padding:0 6px; }
+  .sd-scroll th:last-child { padding:0 6px; text-align:center; }
+  .sd-links { flex-direction:column; gap:0; padding:0; }
+  .sd-links button { padding:5px 2px; }
+  .sd-panel .list-pagination { gap:5px; }
+}
