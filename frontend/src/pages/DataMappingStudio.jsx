@@ -11,7 +11,8 @@ import { MappingSourceFields, MappingTargetFields } from '../components/MappingF
 import { DictionaryField, useModelDictionary } from '../components/DictionaryManager';
 import { mappingKeyLabel, mappingSourceKind, mappingTargetPayload, sourceLocationLabel } from '../mappingForm';
 import { historyReturnUrl } from '../historyNavigation';
-import SourceDirectory, { sourceStatus } from '../components/SourceDirectory';
+import SourceDirectory from '../components/SourceDirectory';
+import { filterSources, sourceStatus } from '../components/sourceDirectoryFilters';
 import { directorySource } from '../components/knowledgeTables';
 import { KnowledgeDetail, KnowledgePicker, SourceMethod } from '../components/KnowledgeSourcePicker';
 import MappingLineageGraph from './MappingLineageGraph';
@@ -266,6 +267,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
   const [mappingStatusFilter, setMappingStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [usageFilter, setUsageFilter] = useState('all');
+  const [originFilter, setOriginFilter] = useState('all');
   const mappingFieldSeed = useRef('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -394,7 +396,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       return;
     }
     historyFocusApplied.current = key;
-    setMappingTab('all'); setMappingStatusFilter('all'); setSourceFilter('all'); setUsageFilter('all'); setQuery('');
+    setMappingTab('all'); setMappingStatusFilter('all'); setSourceFilter('all'); setUsageFilter('all'); setOriginFilter('all'); setQuery('');
     setPage(Math.floor(index / pageSize) + 1);
     if (type === 'data_source') openSourceDetail(pool[index]);
     else setDetail({ kind: 'mapping', item: pool[index] });
@@ -407,7 +409,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       .catch((cause) => { if (!cancelled) notify(cause.message); });
     return () => { cancelled = true; };
   }, [activeId, graphRelease]);
-  useEffect(() => { setPage(1); }, [activeTab, mappingTab, mappingStatusFilter, sourceFilter, usageFilter, query, pageSize]);
+  useEffect(() => { setPage(1); }, [activeTab, mappingTab, mappingStatusFilter, sourceFilter, usageFilter, originFilter, query, pageSize]);
   useEffect(() => { setRemoteTables([]); setSelectedTables([]); }, [detail?.item?.id]);
   useEffect(() => { if (activeTab !== 'sources') setSchemaModalOpen(false); }, [activeTab]);
   useEffect(() => { setValidation(null); }, [detail?.item?.id, activeTab]);
@@ -426,8 +428,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
   };
 
   const visible = useMemo(() => activeTab === 'sources'
-    ? (sources || []).filter(item => (usageFilter === 'all' || sourceStatus(item) === usageFilter)
-      && [item.name, item.code, item.kb_path, item.system_type].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    ? filterSources(sources || [], query, usageFilter, originFilter)
     : mappings.filter((item) => {
       const status = item.design_status || ({ draft: '设计中', experimental: '设计中', active: '已确认', deprecated: '已停用' })[item.status] || '待确认';
       const sourceCode = item.binding_mode === 'governed'
@@ -438,7 +439,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
         && (sourceFilter === 'all' || sourceCode === sourceFilter)
         && `${item.name} ${item.code} ${item.source_code || ''} ${item.source_table || ''} ${item.source_field || ''} ${item.target_object_type || ''} ${item.target_property || ''} ${item.target_relation || ''}`.toLowerCase().includes(query.toLowerCase());
     }),
-  [sources, mappings, assets, activeTab, mappingTab, mappingStatusFilter, sourceFilter, usageFilter, query]);
+  [sources, mappings, assets, activeTab, mappingTab, mappingStatusFilter, sourceFilter, usageFilter, originFilter, query]);
   const pages = Math.max(1, Math.ceil(visible.length / pageSize));
   const currentPage = Math.min(page, pages);
   const rows = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -538,7 +539,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
 
   const startSource = (item = null) => {
     setPicked([]); setPickerError('');
-    setEditor({ kind: 'source', item, knowledge: !item });
+    setEditor({ kind: 'source', item, knowledge: !item && originFilter !== 'external' });
     const legacySubjectCode = subjects.find((subject) => subject.code === item?.data_topic)?.code || '';
     setForm(item ? { ...emptySource(), ...item,
       data_subject: item.data_subject || (legacySubjectCode ? '' : item.data_topic) || '',
@@ -577,6 +578,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
       await load();
       const count = picked.length - failed.length;
       if (count) {
+        if (originFilter === 'external') setOriginFilter('knowledge');
         setUsageFilter('all'); setQuery(''); setPage(1);
         refreshOntologies?.(activeId);
       }
@@ -637,6 +639,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
     const path = editor.item ? `/api/ontologies/${activeId}/enterprise/${kind}/${editor.item.id}` : `/api/ontologies/${activeId}/enterprise/${kind}`;
     try {
       const saved = await api(path, { method: editor.item ? 'PUT' : 'POST', body: JSON.stringify({ ...base, category: sourceMode ? form.system_type : mappingTypes[form.mapping_type], payload }) });
+      if (sourceMode && !editor.item && originFilter === 'knowledge') setOriginFilter('external');
       setEditor(null); await load(); refreshOntologies?.(activeId); setDetail({ kind: sourceMode ? 'source' : 'mapping', item: saved }); setValidation(null);
       notify(sourceMode ? form.driver === 'mysql' ? '物理来源已保存，可测试连接并获取结构' : '物理来源已登记；可导入 CSV、JSON 或 SQL 数据字典以获取结构' : '字段映射已保存：物理字段 → 本体对象属性。当前只登记结构和语义，不执行数据同步。');
     } catch (cause) { notify(cause.message); } finally { setBusy(''); }
@@ -715,6 +718,7 @@ export default function DataMappingStudio({ activeId, refreshOntologies, notify,
         links={graphSnapshot?.link_types || links} />}
     </>}
     {activeTab === 'sources' && <SourceDirectory
+      origin={originFilter} setOrigin={setOriginFilter}
       rows={rows} sources={sources} query={query} setQuery={setQuery} filter={usageFilter} setFilter={setUsageFilter}
       selectedId={sourceForDetail?.id} busy={busy} onNew={() => startSource()} onDetail={openSourceDetail}
       onSchema={openSourceSchema} onTest={testSourceConnection} page={currentPage} pageSize={pageSize}

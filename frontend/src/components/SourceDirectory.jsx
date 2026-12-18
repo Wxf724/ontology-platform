@@ -1,16 +1,10 @@
 import { useRef } from 'react';
 import { Plus, Search } from 'lucide-react';
-import { statusLabel } from '../labels';
+import { sourceStatus } from './sourceDirectoryFilters';
 import PaginationBar from './PaginationBar';
 import './sourceDirectory.css';
 
-export function sourceStatus(item) {
-  if (item.status === 'deprecated') return '已停用';
-  if (item.status !== 'active') return statusLabel(item.status) || '未启用';
-  return !item.kb_id && ['failed', 'error'].includes(item.connection_check?.status) ? '连接异常' : '已启用';
-}
-
-export default function SourceDirectory({ rows, sources, query, setQuery, filter, setFilter, selectedId,
+export default function SourceDirectory({ rows, sources, query, setQuery, origin, setOrigin, filter, setFilter, selectedId,
   busy, onNew, onDetail, onSchema, onTest, page, pageSize, total, setPage, setPageSize }) {
   const search = useRef(null);
   const states = new Set(['已启用', '草稿', '已停用', ...sources.map(sourceStatus)]);
@@ -21,6 +15,11 @@ export default function SourceDirectory({ rows, sources, query, setQuery, filter
           aria-label="搜索系统名称或数据源编码" placeholder="搜索系统名称或数据源编码"/>
         <button type="button" aria-label="搜索" onClick={() => search.current?.focus()}><Search size={17}/></button>
       </div>
+      <select className="sd-origin-filter" aria-label="数据来源" value={origin} onChange={e => setOrigin(e.target.value)}>
+        <option value="all">全部来源</option>
+        <option value="knowledge">知识库</option>
+        <option value="external">外部系统</option>
+      </select>
       <select aria-label="资源使用状态" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="all">全部资源使用状态</option>
         {[...states].map(s => <option key={s} value={s}>{s}</option>)}
@@ -54,7 +53,7 @@ export default function SourceDirectory({ rows, sources, query, setQuery, filter
           </tbody>
         </table>
         {!rows.length && <div className="sd-empty">
-          {sources.length ? <>没有匹配的数据源<button type="button" onClick={() => {setQuery(''); setFilter('all');}}>清空筛选</button></> : '暂无数据源'}
+          {sources.length ? <>没有匹配的数据源<button type="button" onClick={() => {setQuery(''); setFilter('all'); setOrigin('all');}}>清空筛选</button></> : '暂无数据源'}
         </div>}
       </div>
       <PaginationBar page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}/>

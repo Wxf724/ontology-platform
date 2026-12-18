@@ -13,6 +13,7 @@
 .sd-search button { width:38px; padding:0; display:grid; place-items:center; border:0; border-left:1px solid #d8dde6; background:transparent; color:#7d8ba1; }
 .sd-search button:hover { color:var(--sd-blue); }
 .sd-directory .sd-toolbar select { width:clamp(166px,15vw,198px); height:38px; border:1px solid #cdd7e4; border-radius:6px; padding:0 11px; color:#1d2b3a; font-size:14px; background:#fff; }
+.sd-directory .sd-toolbar .sd-origin-filter { width:clamp(124px,10vw,148px); }
 .sd-directory .sd-toolbar select:hover,.sd-directory .sd-toolbar select:focus { border-color:var(--sd-blue); }
 .sd-toolbar .sd-new { display:inline-flex; flex:none; justify-content:center; align-items:center; height:38px; gap:7px; padding:0 17px; font-size:14px; font-weight:600; border:0; border-radius:6px; background:var(--sd-blue); color:white; }
 .sd-toolbar .sd-new:hover { background:#0966e8; }
@@ -56,9 +57,14 @@
 @container (max-width:740px) {
   .sd-toolbar { flex-wrap:wrap; padding:9px; gap:8px; }
   .sd-search { flex:1 0 100%; }
-  .sd-directory .sd-toolbar select { flex:1; }
+  .sd-directory .sd-toolbar select { flex:1 1 auto; min-width:0; }
   .sd-toolbar .sd-new { padding:0 12px; }
   .sd-panel>header { padding:12px; }
+}
+@container (max-width:460px) {
+  .sd-toolbar { display:grid; grid-template-columns:minmax(0,1fr) 156px; }
+  .sd-toolbar .sd-new { grid-area:1/2; }
+  .sd-directory .sd-toolbar select,.sd-directory .sd-toolbar .sd-origin-filter { width:100%; }
 }
 
 /* 只在数据源页调整内置悬浮入口与全局紧凑字号。 */
